@@ -31,7 +31,7 @@ exports.sign_in_user = async (payload) => {
                 ip_address: payload.ip,
                 state: session_state.login
             })
-            const access_token = `${response.uuid}:${response?.uuid ? 2 : 1}`
+            const access_token = `${response.uuid}:1`
             await redis.set_session(access_token, {
                 uuid: response.uuid,
             })

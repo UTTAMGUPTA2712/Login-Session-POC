@@ -2,12 +2,13 @@ require('dotenv').config();
 const cors = require("cors")
 const express = require('express');
 const app = express();
-const RedisStore = require("connect-redis").default;
+const { random_number } = require('./libs/helper');
 
 const http = require('http');
 const session = require('express-session')
 const { Server } = require("socket.io");
 // const { connect_to_redis } = require('./config/redis');
+const sharedsession = require('express-socket.io-session');
 
 const mongoSessionStore = require('connect-mongo');
 
@@ -17,18 +18,9 @@ app.use(cors({
     credentials: true // allow session cookie from browser to pass through
 }));
 
-// database connection
-require('./config/postgres')
-
-// redis connection
-const { connect_to_redis } = require('./config/redis');
-const { random_number } = require('./libs/helper');
-const { access } = require('fs');
-global.redis_client = connect_to_redis()
-app.use(session({
-    // store: new RedisStore({ client: global.redis_client, prefix: 'session' }),
+const sessionMiddleware = session({
     store: mongoSessionStore.create({
-        mongoUrl: "mongodb://localhost:27017/express-session",
+        mongoUrl: process.env.MONGO_URI,
         ttl: 14 * 24 * 60 * 60, // save session 14 days
     }),
     secret: process.env.SESSION_SECRET_KEY,
@@ -39,8 +31,17 @@ app.use(session({
         secure: false,
         maxAge: 1000 * 60 * 60 * 3, // 3 hours
     }
-}))
+})
 
+// database connection
+require('./config/postgres')
+
+// redis connection
+// const { connect_to_redis } = require('./config/redis');
+const redis = require("./config/redis");
+global.redis_client = redis.connect_to_redis()
+
+app.use(sessionMiddleware)
 app.use(express.json({ limit: "50mb", extended: true }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
@@ -56,43 +57,48 @@ const io = new Server(server, {
         credentials: true
     }
 });
-
-let users_sessions = {};
+let users_sessions = [];
 let verify_otp = {};
+let user_session = {};
+
+// io.engine.use(sessionMiddleware);
+io.use(sharedsession(sessionMiddleware, { autoSave: true }));
+
 io.on('connection', (socket) => {
     console.log(`Userconnected ${socket.id}`);
+    users_sessions.push(socket.id)
     socket.on('login', (msg) => {
         const data = JSON.parse(msg);
-        console.log('login,data: ', data);
-        if (users_sessions[data.userId]) {
-            users_sessions[data.userId] = [...(users_sessions[data.userId] || []), socket.id]
-            const otp = random_number();
-            verify_otp[data.userId] = otp;
-            io.to(users_sessions[data.userId]).emit('otp-verify', true);
-        } else {
-            users_sessions[data.userId] = socket.id;
-        }
+        const otp = random_number();
+        verify_otp[data.userId] = otp;
+        user_session[`${socket.id}`] = { userId: data.userId, otp: otp, user: socket.id };
+        io.to(socket.id).emit('otp-show', { otp });
+        console.log('users_sessions: ', users_sessions);
+        io.to(users_sessions).emit('otp-verify', true);
     });
 
-    socket.on('otp-submit', (msg) => {
-        const data = JSON.stringify(msg);
-        console.log('data: ', data);
-        console.log('verify_otp[data.userId] == data.otp: ', verify_otp[data.userId] == data.otp);
+    socket.on('otp-submit', async (data) => {
         if (verify_otp[data.userId] == data.otp) {
-            io.to(users_sessions[data.userId]).emit('login-success', JSON.stringify({ access_token: data.userId, verified: true }));
-        } else {
-            io.to(users_sessions[data.userId]).emit('login-success', false);
-        };
+            const user = Object.keys(user_session).filter((obj) => {
+                return user_session[obj].userId === data.userId
+            });
+            const session_first = await redis.get_session(`${data.userId}:1`)
+            let access_token = `${data.userId}:${session_first?.uuid ? 2 : 1}`
+            await redis.set_session(access_token, {
+                uuid: data.userId,
+            });
+            const token = { access_token: access_token, verified: true, uuid: data.userId }
+            const session = socket.handshake.session;
+
+            session.token2 = token;
+            session.save();
+            io.to(user).emit('login-success', JSON.stringify(token));
+        }
         delete verify_otp[data.userId];
     });
-    socket.on("user-join", (msg) => {
-        const data = JSON.parse(msg);
-        users_sessions[data.userId] = [...(users_sessions[data.userId] || []), socket.id]
-        console.log('user-join: ' + data.userId);
-    });
+
     socket.on("disconnected", (msg) => {
-        const data = JSON.parse(msg);
-        users_sessions[data.userId] = users_sessions[data.userId]?.filter((id) => id !== socket.id)
+        users_sessions = users_sessions?.filter((id) => id !== socket.id)
     })
 });
 

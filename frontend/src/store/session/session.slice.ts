@@ -1,5 +1,6 @@
 import { createSlice } from '@reduxjs/toolkit';
-import { SignInService, SignOutService, getUserData } from "./session.api"
+import { SignInService, SignOutService, SignUpService, getUserData } from "./session.api"
+import { clear } from 'console';
 
 interface SessionType {
     session: null,
@@ -27,16 +28,17 @@ export const sessionSlice = createSlice({
             sessionStorage.setItem('user', JSON.stringify(action.payload));
             state.session = action.payload;
         },
-        clearSession: () => initialState
+        clearSession: () => initialState,
+        clearError: (state) => {
+            state.error = null;
+        }
     },
 
     extraReducers(builder) {
-        // get user data
         builder.addCase(getUserData.pending, (state: any) => {
             state.isLoading = true;
             state.error = null;
         });
-
         builder.addCase(getUserData.fulfilled, (state: any, action) => {
             state.isLoading = false;
             state.error = null;
@@ -62,10 +64,11 @@ export const sessionSlice = createSlice({
             state.isLoading = false;
             state.error = action.payload;
         });
+
         builder.addCase(SignOutService.pending, (state: any) => {
             state.isLoading = true;
             state.error = null;
-        });
+        })
         builder.addCase(SignOutService.fulfilled, (state: any) => {
             state.isLoading = false;
             state.error = null;
@@ -77,8 +80,21 @@ export const sessionSlice = createSlice({
             state.isLoading = false;
             state.error = action.payload;
         });
+
+        builder.addCase(SignUpService.pending, (state: any) => {
+            state.isLoading = true;
+            state.error = null;
+        });
+        builder.addCase(SignUpService.fulfilled, (state: any, action) => {
+            state.isLoading = false;
+            state.error = null;
+        });
+        builder.addCase(SignUpService.rejected, (state: any, action) => {
+            state.isLoading = false;
+            state.error = action.payload;
+        });
     },
 });
 
-export const { clearSession, setSession } = sessionSlice.actions;
+export const { clearSession, setSession, clearError } = sessionSlice.actions;
 export default sessionSlice.reducer;

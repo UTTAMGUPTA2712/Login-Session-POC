@@ -22,7 +22,6 @@ const set_session = async (key, payload) => {
 
 const get_session = async (key) => {
     try {
-        console.log('key: ', key);
         const result = await client.hGetAll(key);
         return result && result.data ? JSON.parse(result.data) : null;
     } catch (error) {

@@ -18,8 +18,11 @@ export const SignInService = createAsyncThunk('SignInService', async (body: any,
         return data;
     } catch (error: any) {
         console.log('error: ', error);
-        if (error?.response?.status === 409) socket.emit('login', JSON.stringify({ userId: error.response.data.access_token.slice(0, -2) }));
-        return rejectWithValue(error?.response?.data);
+        if (error?.response?.status === 409) {
+            socket.emit('login', JSON.stringify({ userId: error.response.data.access_token.slice(0, -2) }));
+            return rejectWithValue("Please enter the OTP sent to your email")
+        }
+        return rejectWithValue(error?.response?.data?.error);
     }
 });
 
@@ -27,4 +30,15 @@ export const SignOutService = createAsyncThunk('SignOutService', async () => {
     const res = await axios.get(`${API_HOST}/login/sign-out`, { withCredentials: true });
     const data = await res.data;
     return data;
+});
+
+export const SignUpService = createAsyncThunk('SignUpService', async (body: any, { rejectWithValue }) => {
+    try {
+        const res = await axios.post(`${API_HOST}/login/sign-up`, body, { withCredentials: true });
+        const data = await res.data;
+        return data;
+    } catch (error: any) {
+        console.log('error: ', error);
+        return rejectWithValue(error?.response?.data?.error);
+    }
 });
