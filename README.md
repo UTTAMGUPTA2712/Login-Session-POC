@@ -1,4 +1,6 @@
-# Socket-Io-POC
+# Login-Session-POC
+
+With Socket io and Redis
 
 ## Things left
 
